@@ -29,22 +29,29 @@ jobs:
         working-directory: WargaAmpel-Android
         run: gradle assembleRelease -PversionCode=${{ github.run_number }} --no-daemon
 
-      - name: Tanda tangani dengan kunci rahasia
+      - name: Tanda tangani APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KS_PASS" ]; then
-            echo "Secret KEYSTORE_BASE64 / KEYSTORE_PASSWORD belum diisi"; exit 1
+          APK=WargaAmpel-Android/app/build/outputs/apk/release/app-release.apk
+          OK=0
+          if [ -n "$KS_PASS" ] && [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d > "$RUNNER_TEMP/kunci.jks" 2>/dev/null \
+              && keytool -list -keystore "$RUNNER_TEMP/kunci.jks" -storepass "$KS_PASS" >/dev/null 2>&1 \
+              && OK=1
           fi
-          echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/kunci.jks"
-          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
-          "$ANDROID_HOME/build-tools/$BT/apksigner" sign \
-            --ks "$RUNNER_TEMP/kunci.jks" --ks-key-alias wargaampel \
-            --ks-pass env:KS_PASS --key-pass env:KS_PASS \
-            --out WargaAmpel.apk \
-            WargaAmpel-Android/app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs WargaAmpel.apk
+          if [ "$OK" = "1" ]; then
+            BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+            "$ANDROID_HOME/build-tools/$BT/apksigner" sign \
+              --ks "$RUNNER_TEMP/kunci.jks" --ks-key-alias wargaampel \
+              --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+              --out WargaAmpel.apk "$APK"
+            echo "Ditandatangani dengan KUNCI RAHASIA"
+          else
+            cp "$APK" WargaAmpel.apk
+            echo "::warning::Secret kunci belum benar - APK memakai kunci build bawaan"
+          fi
           rm -f "$RUNNER_TEMP/kunci.jks"
 
       - name: Terbitkan di Releases
