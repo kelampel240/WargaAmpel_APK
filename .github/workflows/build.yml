@@ -29,8 +29,23 @@ jobs:
         working-directory: WargaAmpel-Android
         run: gradle assembleRelease -PversionCode=${{ github.run_number }} --no-daemon
 
-      - name: Rename APK
-        run: cp WargaAmpel-Android/app/build/outputs/apk/release/app-release.apk WargaAmpel.apk
+      - name: Tanda tangani dengan kunci rahasia
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KS_PASS" ]; then
+            echo "Secret KEYSTORE_BASE64 / KEYSTORE_PASSWORD belum diisi"; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/kunci.jks"
+          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          "$ANDROID_HOME/build-tools/$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/kunci.jks" --ks-key-alias wargaampel \
+            --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+            --out WargaAmpel.apk \
+            WargaAmpel-Android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs WargaAmpel.apk
+          rm -f "$RUNNER_TEMP/kunci.jks"
 
       - name: Terbitkan di Releases
         uses: softprops/action-gh-release@v2
